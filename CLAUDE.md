@@ -15,7 +15,7 @@ change:
 
 1. **Stored data is the source of truth.** Data saved from the app must never be
    overwritten by a code deploy. That covers the log, goals, foods, recipes,
-   stock marks, grocery check-offs and custom grocery items.
+   stock marks, grocery check-offs, custom grocery items and grocery day settings.
 2. **Migrations only add missing items or fix broken fields.** A migration must
    never replace a value the user could have edited, such as a macro, quantity,
    name or goal. Each migration has a unique versioned flag
@@ -66,6 +66,7 @@ GitHub copy in `sync.js` (`applyRemote`, which backs up first).
 | `macrostocked_v1` | food IDs marked in stock |
 | `macrogrocery_checked_v1` | grocery check-offs, grouped by day × days |
 | `macrogrocery_custom_v1` | custom grocery items |
+| `macrogrocery_days_v1` | grocery days: `{ default, items: { itemKey: days } }` (list default + per-item overrides) |
 | `macroseeded_v1` | `{ foods: [ids], recipes: [ids] }` seed IDs already offered |
 | `macrobackup_v1` | snapshot taken before the last seed fill or migration run |
 | `migration_*` | migration flags (`'done'`); synced |

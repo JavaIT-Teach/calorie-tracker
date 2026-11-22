@@ -278,6 +278,7 @@ window.StorageGuard = (function () {
     /* sheets slide up from the bottom, full width */
     .modal-wrap { padding: 0 !important; align-items: flex-end !important; }
     .modal-box { width: 100% !important; max-width: 100% !important; max-height: 92dvh !important; border-radius: 16px 16px 0 0 !important; padding-bottom: env(safe-area-inset-bottom); }
+    .gl-tap { min-height: 44px !important; min-width: 44px !important; }
     .modal-box.add-meal { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; padding-top: env(safe-area-inset-top); }
     .slot-row { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
     .slot-row::-webkit-scrollbar { display: none; }
@@ -374,6 +375,7 @@ const STORAGE_LABELS = {
   macrolog_v1: 'Meal log', macrogoals_v1: 'Goals', macrofooddb_v1: 'Foods',
   macrorecipes_v1: 'Recipes', macrostocked_v1: 'Stock marks',
   macrogrocery_checked_v1: 'Grocery check-offs', macrogrocery_custom_v1: 'Custom grocery items',
+  macrogrocery_days_v1: 'Grocery days',
 };
 function StorageBanner() {
   const [st, setSt] = useState(() => StorageGuard.status());

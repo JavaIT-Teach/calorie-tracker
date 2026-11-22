@@ -1,7 +1,10 @@
 // ─── GroceryList component ─────────────────────────────────────────────────────
-// Generates a 5-day shopping list from a single day's log. Recipes are expanded
-// into their ingredients via lineItems; direct foods are taken at face value.
-// Stocked ingredients (toggle per food) are excluded.
+// Generates a multi-day shopping list from a single day's log. Recipes are
+// expanded into their ingredients via lineItems; direct foods are taken at face
+// value. Stocked ingredients (toggle per food) are excluded.
+// Days: one default for the whole list (remembered between opens), and any item
+// can override it (e.g. bread for 3 days, chicken for 6). Both are saved in
+// macrogrocery_days_v1 = { default: n, items: { itemKey: n } }.
 
 const _glState = React;
 const _glUseState = _glState.useState;
@@ -39,6 +42,11 @@ const GROCERY_CATEGORIES = {
   chicken_broth: 'condiments', marinara: 'condiments',
   kalamata_olives: 'condiments',
 };
+
+const DAY_PRESETS = [3, 5, 6, 7, 14];
+const ITEM_DAY_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 14];
+const DAYS_KEY = 'macrogrocery_days_v1';
+function _glDaysValid(n) { return Number.isInteger(n) && n >= 1 && n <= 60; }
 
 const CATEGORY_ORDER = ['proteins', 'carbs', 'dairy', 'produce', 'condiments', 'other'];
 const CATEGORY_LABELS = {
@@ -132,7 +140,31 @@ function formatQty(qty, unit) {
 }
 
 function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
-  const [days, setDays] = _glUseState(5);
+  // Saved day settings. A missing or broken value falls back to 5 for display
+  // only; nothing is written until the user picks something.
+  const [daysCfg, setDaysCfg] = _glUseState(() => {
+    const raw = _glLoad(DAYS_KEY, null);
+    const ok = raw && typeof raw === 'object';
+    return {
+      default: ok && _glDaysValid(raw.default) ? raw.default : 5,
+      items: ok && raw.items && typeof raw.items === 'object' ? raw.items : {},
+    };
+  });
+  const days = daysCfg.default;
+  const itemOverrides = daysCfg.items;
+  function persistDays(next) { setDaysCfg(next); _glSave(DAYS_KEY, next); }
+  function setDays(n) { persistDays({ ...daysCfg, default: n }); }
+  function setItemDays(itemKey, n) {
+    const items = { ...itemOverrides };
+    if (n == null) delete items[itemKey]; else items[itemKey] = n;
+    persistDays({ ...daysCfg, items });
+  }
+  function resetItemDays() { persistDays({ ...daysCfg, items: {} }); }
+  function daysFor(itemKey) {
+    const o = itemOverrides[itemKey];
+    return _glDaysValid(o) ? o : days;
+  }
+  const [dayPickerFor, setDayPickerFor] = _glUseState(null);
   const [showStocked, setShowStocked] = _glUseState(false);
 
   // ── Persistent check-off + custom items (localStorage) ──
@@ -149,7 +181,7 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
   const [copyText, setCopyText] = _glUseState(null);
   const copyAreaRef = React.useRef(null);
 
-  const srcKey = dateKey || new Date().toISOString().slice(0, 10);
+  const srcKey = dateKey || todayKey();
   const bucketKey = srcKey + 'x' + days;
   const checked = checkedAll[bucketKey] || {};
 
@@ -181,9 +213,14 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
     if (bucket['cust_' + id]) { delete bucket['cust_' + id]; persistChecked({ ...checkedAll, [bucketKey]: bucket }); }
   }
 
+  // Per-day amounts, then each item is scaled by its own number of days.
   const aggregated = _glUseMemo(
-    () => aggregateIngredients(meals || [], foodDB || [], days),
-    [meals, foodDB, days]
+    () => aggregateIngredients(meals || [], foodDB || [], 1).map(ing => {
+      const itemKey = 'gen_' + (ing.foodId || ing.foodName);
+      const d = daysFor(itemKey);
+      return { ...ing, itemKey, perDay: ing.qty, days: d, overridden: d !== days, qty: ing.qty * d };
+    }),
+    [meals, foodDB, daysCfg]
   );
 
   const grouped = _glUseMemo(() => {
@@ -212,7 +249,7 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
       const items = (grouped[cat] || []).filter(i => !stocked.includes(i.foodId));
       if (!items.length) return;
       lines.push('', CATEGORY_LABELS[cat].toUpperCase());
-      items.forEach(i => lines.push(`  • ${i.foodName} — ${formatQty(i.qty, i.unit)}`));
+      items.forEach(i => lines.push(`  • ${i.foodName} — ${formatQty(i.qty, i.unit)}${i.overridden ? ` (${i.days}d)` : ''}`));
     });
     if (custom.length) {
       lines.push('', 'CUSTOM ITEMS');
@@ -319,7 +356,7 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
                 <label>
                   <input type="checkbox" data-key="gen__${esc(s.cat)}__${esc((i.foodId || i.foodName) + '_' + idx)}" />
                   <span class="name">${esc(i.foodName)}</span>
-                  <span class="qty">${esc(i.rawQty != null ? i.rawQty : formatQty(i.qty, i.unit))}</span>
+                  <span class="qty">${esc(i.rawQty != null ? i.rawQty : formatQty(i.qty, i.unit) + (i.overridden ? ' · ' + i.days + 'd' : ''))}</span>
                 </label>
               </li>`).join('')}
           </ul>
@@ -458,7 +495,7 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
   <header>
     <div class="eyebrow">Grocery checklist</div>
     <h1>${esc(titleLine)}</h1>
-    <div class="range">${esc(rangeStr)} · ${days} day${days === 1 ? '' : 's'}</div>
+    <div class="range">${esc(rangeStr)} · ${days} day${days === 1 ? '' : 's'}${overrideCount ? ' (' + overrideCount + ' item' + (overrideCount === 1 ? '' : 's') + ' set separately)' : ''}</div>
     <div class="progress"><div id="bar"></div></div>
     <div class="meta">
       <span><span id="done">0</span> / <span id="total">${totalItems}</span> picked up</span>
@@ -700,6 +737,7 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
   }
 
+  const overrideCount = aggregated.filter(i => i.overridden).length;
   const activeIngredients = aggregated.filter(i => !stocked.includes(i.foodId));
   const totalStocked = aggregated.length - activeIngredients.length;
   const genKeys = activeIngredients.map(i => 'gen_' + (i.foodId || i.foodName));
@@ -711,12 +749,13 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
 
   // ── Shared row renderer for a checkable line item ──
   // Plain function (not a nested component) so toggling never remounts the list.
-  const renderRow = ({ rowKey, itemKey, name, qty, badge, isStocked, onStock, onDelete, dim }) => {
+  const renderRow = ({ rowKey, itemKey, name, qty, badge, isStocked, onStock, onDelete, dim, dayInfo }) => {
     const isChecked = !!checked[itemKey];
+    const pickerOpen = dayInfo && dayPickerFor === rowKey;
     return (
-      <div key={rowKey} style={{ display: 'flex', alignItems: 'center', gap: 10,
-        padding: '10px 20px', borderBottom: '1px solid var(--border)',
-        opacity: dim ? 0.5 : 1, position: 'relative' }}>
+      <div key={rowKey} style={{ borderBottom: '1px solid var(--border)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10,
+        padding: '10px 20px', opacity: dim ? 0.5 : 1, position: 'relative' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 11, flex: 1, minWidth: 0, cursor: 'pointer' }}>
           <input type="checkbox" checked={isChecked} onChange={() => toggleChecked(itemKey)}
             style={{ accentColor: 'var(--accent)', width: 17, height: 17, flexShrink: 0, cursor: 'pointer' }} />
@@ -734,8 +773,20 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
             {qty}
           </span>
         ) : null}
+        {dayInfo && (
+          <button onClick={() => setDayPickerFor(pickerOpen ? null : rowKey)}
+            className="gl-tap" aria-expanded={pickerOpen}
+            title={dayInfo.overridden ? `Set to ${dayInfo.days} days for this item — tap to change` : `Uses the list default (${days} days) — tap to set days for this item`}
+            style={{ flexShrink: 0, fontFamily: 'var(--mono)', fontSize: 10, fontWeight: 600,
+              letterSpacing: 0.3, padding: '4px 8px', borderRadius: 5, cursor: 'pointer',
+              border: `1px solid ${dayInfo.overridden ? 'var(--amber)' : 'var(--border)'}`,
+              background: dayInfo.overridden ? 'var(--amber-bg)' : 'transparent',
+              color: dayInfo.overridden ? 'var(--amber)' : 'var(--text3)' }}>
+            {dayInfo.days}d
+          </button>
+        )}
         {onStock && (
-          <button onClick={onStock}
+          <button onClick={onStock} className="gl-tap"
             title={isStocked ? 'In stock — click to add back to the list' : 'Mark as always in stock (hide from list)'}
             style={{ flexShrink: 0, fontFamily: 'var(--mono)', fontSize: 10, fontWeight: 600,
               letterSpacing: 0.3, padding: '4px 8px', borderRadius: 5, cursor: 'pointer',
@@ -750,6 +801,33 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
             style={{ flexShrink: 0, background: 'none', border: 'none', color: 'var(--text3)',
               fontSize: 17, cursor: 'pointer', padding: '0 4px', lineHeight: 1 }}>×</button>
         )}
+      </div>
+      {pickerOpen && (
+        <div style={{ padding: '0 20px 10px', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <span style={{ fontSize: 11, color: 'var(--text3)', marginRight: 2 }}>
+            Buy for{dayInfo.perDay ? ` (${formatQty(dayInfo.perDay, dayInfo.unit)}/day)` : ''}:
+          </span>
+          {ITEM_DAY_OPTIONS.map(n => {
+            const on = dayInfo.days === n;
+            return (
+              <button key={n} className="gl-tap"
+                onClick={() => { setItemDays(itemKey, n === days ? null : n); setDayPickerFor(null); }}
+                style={{ padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 600,
+                  fontFamily: 'var(--mono)', cursor: 'pointer',
+                  border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}`,
+                  background: on ? 'var(--accent-bg)' : 'var(--bg)',
+                  color: on ? 'var(--accent)' : 'var(--text2)' }}>{n}</button>
+            );
+          })}
+          {dayInfo.overridden && (
+            <button className="gl-tap" onClick={() => { setItemDays(itemKey, null); setDayPickerFor(null); }}
+              style={{ padding: '5px 10px', borderRadius: 6, fontSize: 12, cursor: 'pointer',
+                border: '1px dashed var(--border)', background: 'none', color: 'var(--text2)' }}>
+              Use default ({days})
+            </button>
+          )}
+        </div>
+      )}
       </div>
     );
   };
@@ -774,6 +852,7 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
               </div>
               <div style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)', marginTop: 2 }}>
                 logged day × {days} {days === 1 ? 'day' : 'days'} · {rangeStr}
+                {overrideCount > 0 && <> · {overrideCount} set separately</>}
               </div>
             </div>
             <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 18,
@@ -783,11 +862,11 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
           {/* Day multiplier */}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 12 }}>
             <span style={{ fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase',
-              letterSpacing: 0.5, marginRight: 4 }}>Days</span>
-            {[3, 5, 6, 7, 14].map(n => {
+              letterSpacing: 0.5, marginRight: 4 }}>Default days</span>
+            {DAY_PRESETS.map(n => {
               const active = days === n;
               return (
-                <button key={n} onClick={() => setDays(n)}
+                <button key={n} onClick={() => setDays(n)} className="gl-tap"
                   style={{ flex: '0 0 auto', padding: '5px 12px', borderRadius: 6, fontSize: 12,
                     fontWeight: 600, fontFamily: 'var(--mono)',
                     border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
@@ -798,6 +877,22 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
               );
             })}
           </div>
+
+          {overrideCount > 0 && (
+            <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
+              Tap an item's <b>d</b> chip to set its own days.{' '}
+              <button className="gl-tap" onClick={() => { if (confirm('Put every item back on the default number of days?')) resetItemDays(); }}
+                style={{ background: 'none', border: 'none', color: 'var(--accent)', fontSize: 11,
+                  padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>
+                Reset all items to {days}
+              </button>
+            </div>
+          )}
+          {overrideCount === 0 && aggregated.length > 0 && (
+            <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
+              Tap an item's <b>d</b> chip to buy it for a different number of days.
+            </div>
+          )}
 
           {/* Progress */}
           <div style={{ marginTop: 12 }}>
@@ -833,8 +928,9 @@ function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
                   </div>
                   {[...active, ...visibleStocked].map(ing => {
                     const isStocked = stocked.includes(ing.foodId);
-                    const itemKey = 'gen_' + (ing.foodId || ing.foodName);
+                    const itemKey = ing.itemKey;
                     return renderRow({
+                      dayInfo: { days: ing.days, overridden: ing.overridden, perDay: ing.perDay, unit: ing.unit },
                       rowKey: itemKey + '|' + ing.unit,
                       itemKey: itemKey,
                       name: ing.foodName,
