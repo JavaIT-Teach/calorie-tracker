@@ -132,7 +132,7 @@ function formatQty(qty, unit) {
 }
 
 function GroceryList({ meals, foodDB, stocked, setStocked, onClose, dateKey }) {
-  const [days, setDays] = _glUseState(5);
+  const [days, setDays] = _glUseState(6);
   const [showStocked, setShowStocked] = _glUseState(false);
 
   // ── Persistent check-off + custom items (localStorage) ──

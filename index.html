@@ -306,6 +306,73 @@ window.StorageGuard = (function () {
   .p-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
   .p-row:active { background: var(--surface2); }
   .p-chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 8px 14px; font-size: 13px; color: var(--text); white-space: nowrap; }
+
+  /* ── Liquid glass theme ──────────────────────────────────────────────────
+     Translucent surfaces over a soft colour field, bright top edges, deep soft
+     shadows. Real blur (backdrop-filter) only where content passes underneath:
+     the phone bars, the sidebar and the dimmed layer behind sheets. Cards are
+     NOT blurred: backdrop-filter would trap position:fixed children (sheets,
+     the barcode scanner) inside them, and costs battery on phones. */
+  :root {
+    --surface: rgba(255,255,255,0.62);
+    --surface2: rgba(255,255,255,0.40);
+    --bg: rgba(255,255,255,0.55);          /* inputs, chips, idle buttons */
+    --border: rgba(30,45,38,0.11);
+    --accent-bg: rgba(0,137,90,0.12);
+    --red-bg: rgba(212,53,28,0.10);
+    --amber-bg: rgba(184,92,0,0.10);
+    --glass-edge: inset 0 1px 0 rgba(255,255,255,0.85), inset 0 0 0 0.5px rgba(255,255,255,0.55);
+    --shadow: var(--glass-edge), 0 10px 30px rgba(22,44,34,0.08), 0 1px 2px rgba(22,44,34,0.05);
+    --glass-blur: blur(24px) saturate(180%);
+  }
+  body { background: #eef2ee; }
+  body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(60% 50% at 8% 6%,  rgba(0,170,110,0.30), transparent 70%),
+      radial-gradient(50% 45% at 95% 8%, rgba(70,130,255,0.22), transparent 70%),
+      radial-gradient(55% 50% at 85% 95%, rgba(255,160,80,0.22), transparent 70%),
+      radial-gradient(50% 45% at 5% 90%, rgba(160,110,255,0.18), transparent 70%),
+      linear-gradient(180deg, #f3f6f2, #e9efeb); }
+  .app-main, .phone-shell { background: transparent !important; }
+  /* cards and panels: rounder, with a lit top edge */
+  [style*="background: var(--surface)"][style*="border-radius: 10px"],
+  [style*="background: var(--surface)"][style*="border-radius: 8px"] { border-radius: 16px !important; box-shadow: var(--shadow) !important; }
+  .p-card { border-radius: 20px; box-shadow: var(--shadow); border-color: rgba(255,255,255,0.7); }
+  .p-chip { box-shadow: var(--glass-edge); }
+  /* chrome with content scrolling underneath: real glass */
+  .sidebar { background: rgba(255,255,255,0.45) !important; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border-right: 1px solid rgba(255,255,255,0.7) !important; box-shadow: 1px 0 0 rgba(30,45,38,0.06); }
+  .phone-top { background: rgba(255,255,255,0.45); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid rgba(255,255,255,0.7); box-shadow: 0 1px 0 rgba(30,45,38,0.06); }
+  .phone-tabs { left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 8px); border-radius: 26px; padding-bottom: 0;
+    background: rgba(255,255,255,0.55); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border: 1px solid rgba(255,255,255,0.75); box-shadow: var(--glass-edge), 0 12px 32px rgba(22,44,34,0.16); }
+  .phone-tabs button.on { background: rgba(0,137,90,0.10); border-radius: 20px; margin: 4px; padding: 4px 0 3px; }
+  .phone-main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .fab { bottom: calc(92px + env(safe-area-inset-bottom));
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.35), rgba(255,255,255,0) 55%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 8px 24px rgba(0,137,90,0.38); }
+  /* dimmed layer behind every sheet: lighter tint, blurred page */
+  [style*="position: fixed"][style*="inset: 0px"][style*="rgba(0, 0, 0, 0.4"] {
+    background: rgba(18,30,24,0.22) !important; -webkit-backdrop-filter: blur(10px) saturate(140%); backdrop-filter: blur(10px) saturate(140%); }
+  .modal-box { background: rgba(255,255,255,0.82) !important; border: 1px solid rgba(255,255,255,0.8);
+    box-shadow: var(--glass-edge), 0 30px 80px rgba(18,30,24,0.25) !important; border-radius: 22px !important; }
+  /* primary buttons: glossy */
+  button[style*="background: var(--accent)"] { background-image: linear-gradient(180deg, rgba(255,255,255,0.28), rgba(255,255,255,0) 60%) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 14px rgba(0,137,90,0.25); }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(0,137,90,0.15); }
+  @media (max-width: 640px) {
+    .modal-box { border-radius: 24px 24px 0 0 !important; }
+    .modal-box.add-meal { border-radius: 0 !important; }
+  }
+  /* no backdrop-filter, or the user asked for less transparency: solid surfaces */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .sidebar, .phone-top, .phone-tabs { background: rgba(255,255,255,0.96) !important; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root { --surface: #ffffff; --surface2: #f7f8f6; --bg: #ffffff; }
+    .sidebar, .phone-top, .phone-tabs, .modal-box { background: #ffffff !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
 </style>
 <template id="__bundler_thumbnail" data-bg-color="#f4f4f0">
   <svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg">
