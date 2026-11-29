@@ -233,6 +233,7 @@ window.StorageGuard = (function () {
 })();
 </script>
 <script src="sync.js"></script>
+<script src="lookup.js"></script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -633,8 +634,9 @@ function MacroTable({ totals, goals, processedSugar = 0 }) {
 }
 
 // ─── AddMealModal ─────────────────────────────────────────────────────────────
-function AddMealModal({ onAdd, onClose, foodDB, recipes, initialSlot }) {
+function AddMealModal({ onAdd, onClose, foodDB, recipes, initialSlot, onAddFood }) {
   const [tab, setTab] = useState('food'); // 'food' | 'recipe' | 'plan'
+  const [onlineFor, setOnlineFor] = useState(null); // name to look up online, or null
   const [search, setSearch] = useState('');
   const [time, setTime] = useState(() => initialSlot || nearestSlot());
   const [selected, setSelected] = useState(null);
@@ -753,7 +755,22 @@ function AddMealModal({ onAdd, onClose, foodDB, recipes, initialSlot }) {
                   </div>
                 </div>
               ))}
+              {tab === 'food' && onAddFood && (
+                <div style={{ padding: '12px 16px' }}>
+                  {filtered.length === 0 && search && <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 8 }}>"{search}" is not in your foods.</div>}
+                  <button onClick={() => setOnlineFor(search)}
+                    style={{ width: '100%', padding: '9px 0', border: '1px dashed var(--accent)', borderRadius: 6, background: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 13, fontWeight: 600 }}>
+                    {search ? `Find "${search}" online` : 'Find a food online'}
+                  </button>
+                </div>
+              )}
             </div>
+            {onlineFor !== null && (
+              <IngredientModal allowLookup
+                ingredient={{ id: 'f' + Date.now().toString(36), name: onlineFor, portion: '100 g', cal: 0, p: 0, c: 0, f: 0, s: 0, fat: 0 }}
+                onSave={food => { onAddFood(food); setSearch(food.name); setSelected(food); }}
+                onClose={() => setOnlineFor(null)} />
+            )}
             {selected && (
               <div style={{ borderTop: '1px solid var(--border)', background: 'var(--surface2)' }}>
                 {/* Smart qty + batch row */}
@@ -926,7 +943,7 @@ function useDayLog(log, setLog) {
 }
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
-function Dashboard({ log, goals, setLog, foodDB, recipes, stocked, setStocked }) {
+function Dashboard({ log, goals, setLog, foodDB, recipes, stocked, setStocked, onAddFood }) {
   const [showModal, setShowModal] = useState(false);
   const [showGrocery, setShowGrocery] = useState(false);
   // Foods are the only draggable units. draggedItem = { time, idx }.
@@ -1071,7 +1088,7 @@ function Dashboard({ log, goals, setLog, foodDB, recipes, stocked, setStocked })
         })}
       </div>
 
-      {showModal && <AddMealModal onAdd={addEntry} onClose={() => setShowModal(false)} foodDB={foodDB} recipes={recipes} />}
+      {showModal && <AddMealModal onAdd={addEntry} onClose={() => setShowModal(false)} foodDB={foodDB} recipes={recipes} onAddFood={onAddFood} />}
       {showGrocery && window.GroceryList && <window.GroceryList meals={meals} foodDB={foodDB} stocked={stocked} setStocked={setStocked} dateKey={key} onClose={() => setShowGrocery(false)} />}
     </div>
   );
@@ -1729,7 +1746,7 @@ function PhoneShell({ active, setActive, children }) {
   );
 }
 
-function PhoneToday({ log, setLog, goals, foodDB, recipes, stocked, setStocked }) {
+function PhoneToday({ log, setLog, goals, foodDB, recipes, stocked, setStocked, onAddFood }) {
   const day = useDayLog(log, setLog);
   const { viewDate, setViewDate, isToday, meals, totals, timeline } = day;
   const [addSlot, setAddSlot] = useState(null);     // slot the Add sheet opens on
@@ -1883,7 +1900,7 @@ function PhoneToday({ log, setLog, goals, foodDB, recipes, stocked, setStocked }
         </div>
       )}
 
-      {addSlot && <AddMealModal initialSlot={addSlot} onAdd={day.addEntry} onClose={() => setAddSlot(null)} foodDB={foodDB} recipes={recipes} />}
+      {addSlot && <AddMealModal initialSlot={addSlot} onAdd={day.addEntry} onClose={() => setAddSlot(null)} foodDB={foodDB} recipes={recipes} onAddFood={onAddFood} />}
       {showGrocery && window.GroceryList && <window.GroceryList meals={meals} foodDB={foodDB} stocked={stocked} setStocked={setStocked} dateKey={day.key} onClose={() => setShowGrocery(false)} />}
     </div>
   );
@@ -1895,6 +1912,8 @@ function App() {
   const [log, setLog] = useLS('macrolog_v1', {});
   const [goals, setGoals] = useLS('macrogoals_v1', DEFAULT_GOALS);
   const [foodDB, setFoodDB] = useLS('macrofooddb_v1', FOOD_DB);
+  // A food created while logging (Find online). User action: adds, never replaces.
+  const addFood = food => setFoodDB(db => db.some(f => f.id === food.id) ? db : [...db, food]);
   const [recipesRaw, setRecipes] = useLS('macrorecipes_v1', RECIPES);
   // Meal totals are derived live from the ingredient database, so an ingredient
   // correction propagates into every meal that references it.
@@ -1924,7 +1943,7 @@ function App() {
 
   if (phone) return (
     <PhoneShell active={active} setActive={setActive}>
-      {active === 'dashboard' && <PhoneToday log={log} setLog={setLog} goals={goals} foodDB={foodDB} recipes={recipes} stocked={stocked} setStocked={setStocked} />}
+      {active === 'dashboard' && <PhoneToday log={log} setLog={setLog} goals={goals} foodDB={foodDB} recipes={recipes} stocked={stocked} setStocked={setStocked} onAddFood={addFood} />}
       {active === 'food'      && <FoodDatabase phone foodDB={foodDB} setFoodDB={setFoodDB} recipes={recipes} setRecipes={setRecipes} />}
       {active === 'history'   && <History log={log} goals={goals} setLog={setLog} />}
       {active === 'goals'     && <Goals goals={goals} setGoals={setGoals} />}
@@ -1937,7 +1956,7 @@ function App() {
       <StorageBanner />
       <Sidebar active={active} setActive={setActive} totals={totals} goals={goals} />
       <main className="app-main" style={{ flex: 1, overflowY: 'auto', background: 'var(--bg)' }}>
-        {active === 'dashboard' && <Dashboard log={log} goals={goals} setLog={setLog} foodDB={foodDB} recipes={recipes} stocked={stocked} setStocked={setStocked} />}
+        {active === 'dashboard' && <Dashboard log={log} goals={goals} setLog={setLog} foodDB={foodDB} recipes={recipes} stocked={stocked} setStocked={setStocked} onAddFood={addFood} />}
         {active === 'food'      && <FoodDatabase foodDB={foodDB} setFoodDB={setFoodDB} recipes={recipes} setRecipes={setRecipes} />}
         {active === 'history'   && <History log={log} goals={goals} setLog={setLog} />}
         {active === 'goals'     && <Goals goals={goals} setGoals={setGoals} />}
