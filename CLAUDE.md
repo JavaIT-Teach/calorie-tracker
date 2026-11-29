@@ -79,7 +79,10 @@ Macro fields: `cal`, `p` protein, `c` carbs, `f` fiber, `s` sugar, `fat`.
 
 `lookup.js` searches USDA FoodData Central (whole foods; needs the owner's free
 key in `ct-usda-v1`) and Open Food Facts (packaged foods and barcodes; no key)
-side by side. Results only fill the New Ingredient form; the user checks the
+side by side. Open Food Facts name search finds barcodes via
+`search.openfoodfacts.org`, then reads each product from `/api/v2/product/`;
+the old `cgi/search.pl` is only a fallback (it often returns 503 with no CORS
+headers). Results only fill the New Ingredient form; the user checks the
 numbers and saves. Lookup never writes user data. It appears in Food Database →
 New Ingredient, in the recipe builder's inline new ingredient, and in Add to Log
 → "Find online".

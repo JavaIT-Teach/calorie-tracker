@@ -125,6 +125,7 @@ function OnlineLookup({ initialQuery = '', onPick }) {
   const [hasKey, setHasKey] = _useState(!!FoodLookup.usdaKey());
   const [picked, setPicked] = _useState(null);
   const [scanning, setScanning] = _useState(false);
+  const [keyBox, setKeyBox] = _useState(false); // 'Add USDA key' opened from the header
   const reqId = _useRef(0);
 
   // scanned: a code read by the camera. Its result fills the form straight away
@@ -188,7 +189,10 @@ function OnlineLookup({ initialQuery = '', onPick }) {
         <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Look up online</span>
         {hasKey && <button className="tap-sm" onClick={() => { if (confirm('Remove the USDA key from this device?')) { FoodLookup.setUsdaKey(''); setHasKey(false); setRes(null); } }}
           style={{ background: 'none', border: 'none', fontSize: 11, color: 'var(--text3)', padding: 0, textDecoration: 'underline' }}>Remove USDA key</button>}
+        {!hasKey && <button className="tap-sm" onClick={() => setKeyBox(k => !k)}
+          style={{ background: 'none', border: 'none', fontSize: 12, color: 'var(--accent)', fontWeight: 600, padding: '4px 0' }}>{keyBox ? 'Hide' : 'Add USDA key'}</button>}
       </div>
+      {keyBox && !hasKey && <div style={{ marginBottom: 8 }}><UsdaKeyBox onSaved={() => { setHasKey(true); setKeyBox(false); setRes(null); }} /></div>}
       <div style={{ display: 'flex', gap: 4, padding: 3, background: 'var(--border)', borderRadius: 7, marginBottom: 8 }}>
         <button className="tap-sm" style={{ ...tab(mode === 'search'), minHeight: 36 }} onClick={() => { setMode('search'); setRes(null); }}>Search by name</button>
         <button className="tap-sm" style={{ ...tab(mode === 'barcode'), minHeight: 36 }} onClick={() => { setMode('barcode'); setRes(null); }}>Barcode</button>
