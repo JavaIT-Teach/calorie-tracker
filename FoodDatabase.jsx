@@ -88,6 +88,34 @@ function UsdaKeyBox({ onSaved }) {
   );
 }
 
+// Full-screen camera view. Reads one barcode, then closes itself.
+function BarcodeScanner({ onCode, onClose }) {
+  const videoRef = _useRef(null);
+  const [err, setErr] = React.useState('');
+  React.useEffect(() => {
+    const stop = FoodLookup.startScan(videoRef.current, onCode, setErr);
+    return stop; // always release the camera
+  }, []);
+  return (
+    <div role="dialog" aria-label="Scan barcode" style={{ position: 'fixed', inset: 0, zIndex: 3000, background: '#000', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ position: 'relative', flex: 1, overflow: 'hidden' }}>
+        <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        {!err && <div style={{ position: 'absolute', left: '10%', right: '10%', top: '50%', height: 140, transform: 'translateY(-50%)',
+          border: '3px solid rgba(255,255,255,0.9)', borderRadius: 12, boxShadow: '0 0 0 9999px rgba(0,0,0,0.35)' }} />}
+        <div style={{ position: 'absolute', left: 16, right: 16, top: 'calc(env(safe-area-inset-top) + 16px)', color: '#fff', textAlign: 'center', fontSize: 15, fontWeight: 500, textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
+          {err ? '' : 'Point the camera at the barcode'}
+        </div>
+        {err && <div style={{ position: 'absolute', left: 20, right: 20, top: '40%', background: 'var(--surface)', color: 'var(--text)', borderRadius: 12, padding: 16, fontSize: 14, lineHeight: 1.5 }}>{err}</div>}
+      </div>
+      <div style={{ padding: '12px 16px calc(env(safe-area-inset-bottom) + 12px)', background: '#000' }}>
+        <button onClick={onClose} style={{ width: '100%', height: 48, borderRadius: 12, border: 'none', background: '#fff', color: '#111', fontSize: 15, fontWeight: 600 }}>
+          {err ? 'Close' : 'Cancel'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function OnlineLookup({ initialQuery = '', onPick }) {
   const [mode, setMode] = _useState('search'); // 'search' | 'barcode'
   const [q, setQ] = _useState(initialQuery);
@@ -96,18 +124,23 @@ function OnlineLookup({ initialQuery = '', onPick }) {
   const [res, setRes] = _useState(null); // { usda, off, errors }
   const [hasKey, setHasKey] = _useState(!!FoodLookup.usdaKey());
   const [picked, setPicked] = _useState(null);
+  const [scanning, setScanning] = _useState(false);
   const reqId = _useRef(0);
 
-  async function run() {
+  // scanned: a code read by the camera. Its result fills the form straight away
+  // (the user still checks it and presses Add).
+  async function run(scanned) {
     if (busy) return;
     const id = ++reqId.current;
     setBusy(true); setPicked(null);
     let out;
-    if (mode === 'search') out = await FoodLookup.search(q);
-    else { const b = await FoodLookup.barcode(code); out = { usda: [], off: b.result ? [b.result] : [], errors: b.error ? { off: b.error } : {} }; }
+    if (mode === 'search' && !scanned) out = await FoodLookup.search(q);
+    else { const b = await FoodLookup.barcode(scanned || code); out = { usda: [], off: b.result ? [b.result] : [], errors: b.error ? { off: b.error } : {} }; }
     if (id !== reqId.current) return; // a newer search started
     setRes(out); setBusy(false);
+    if (scanned && out.off.length === 1) pick(out.off[0]);
   }
+  function onScanned(c) { setScanning(false); setCode(c); run(c); }
 
   function pick(r) { setPicked(r.id); onPick(r); }
 
@@ -158,7 +191,7 @@ function OnlineLookup({ initialQuery = '', onPick }) {
       </div>
       <div style={{ display: 'flex', gap: 4, padding: 3, background: 'var(--border)', borderRadius: 7, marginBottom: 8 }}>
         <button className="tap-sm" style={{ ...tab(mode === 'search'), minHeight: 36 }} onClick={() => { setMode('search'); setRes(null); }}>Search by name</button>
-        <button className="tap-sm" style={{ ...tab(mode === 'barcode'), minHeight: 36 }} onClick={() => { setMode('barcode'); setRes(null); }}>Barcode number</button>
+        <button className="tap-sm" style={{ ...tab(mode === 'barcode'), minHeight: 36 }} onClick={() => { setMode('barcode'); setRes(null); }}>Barcode</button>
       </div>
       <form onSubmit={e => { e.preventDefault(); run(); }} style={{ display: 'flex', gap: 6 }}>
         {mode === 'search'
@@ -169,6 +202,13 @@ function OnlineLookup({ initialQuery = '', onPick }) {
           {busy ? 'Searching…' : 'Search'}
         </button>
       </form>
+      {mode === 'barcode' && FoodLookup.canScan() && (
+        <button onClick={() => setScanning(true)} disabled={busy}
+          style={{ width: '100%', marginTop: 8, padding: '9px 0', border: '1px solid var(--accent)', borderRadius: 6, background: 'var(--surface)', color: 'var(--accent)', fontSize: 13, fontWeight: 600 }}>
+          Scan with camera
+        </button>
+      )}
+      {scanning && <BarcodeScanner onCode={onScanned} onClose={() => setScanning(false)} />}
       {res && <div>{group('usda')}{group('off')}</div>}
       {res && <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 10, lineHeight: 1.5 }}>
         Tap a result to fill in the form below. Values are per 100 g (100 ml for drinks). Check them against the label before you save.

@@ -84,6 +84,12 @@ numbers and saves. Lookup never writes user data. It appears in Food Database �
 New Ingredient, in the recipe builder's inline new ingredient, and in Add to Log
 → "Find online".
 
+Camera barcode scanning (Barcode tab → "Scan with camera") uses the browser's
+`BarcodeDetector` where available (Android Chrome) and otherwise lazy-loads
+ZXing (`@zxing/library@0.21.3` from unpkg, with SRI) only when the user taps
+Scan. Do not enable ZXing's `TRY_HARDER` hint: it stops live-video reads from
+ever succeeding. Camera access needs HTTPS (GitHub Pages is fine).
+
 ## Phone layout
 
 Screens ≤ 640 px render `PhoneShell` (slim top bar + bottom tabs) instead of the

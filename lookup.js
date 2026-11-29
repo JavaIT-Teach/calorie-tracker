@@ -135,5 +135,95 @@ window.FoodLookup = (function () {
     return { usda: u.status === 'fulfilled' ? u.value : [], off: o.status === 'fulfilled' ? o.value : [], errors };
   }
 
-  return { search, barcode, usdaKey, setUsdaKey, _fromOFF: fromOFF, _fromUSDA: fromUSDA };
+  // ── Camera barcode scanning ──────────────────────────────────────────────
+  // Uses the browser's own BarcodeDetector where it exists (Android Chrome).
+  // Elsewhere (iPhone Safari) it loads ZXing from unpkg, only when the user
+  // first taps Scan. The camera is stopped as soon as a code is read or the
+  // scanner is closed.
+  const ZXING_SRC = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
+  const ZXING_SRI = 'sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';
+  const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+  let zxingLoad = null;
+
+  function loadZXing() {
+    if (window.ZXing) return Promise.resolve(window.ZXing);
+    if (!zxingLoad) zxingLoad = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = ZXING_SRC; s.integrity = ZXING_SRI; s.crossOrigin = 'anonymous';
+      s.onload = () => window.ZXing ? resolve(window.ZXing) : reject(new Error('scanner failed to load'));
+      s.onerror = () => { zxingLoad = null; reject(new Error('scanner failed to load')); };
+      document.head.appendChild(s);
+    });
+    return zxingLoad;
+  }
+
+  function canScan() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+
+  async function nativeDetector() {
+    if (!('BarcodeDetector' in window)) return null;
+    try {
+      const have = await window.BarcodeDetector.getSupportedFormats();
+      const use = FORMATS.filter(f => have.includes(f));
+      return use.length ? new window.BarcodeDetector({ formats: use }) : null;
+    } catch (e) { return null; }
+  }
+
+  function scanError(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'Camera access is blocked. Allow the camera for this site in your browser settings, or type the number instead.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No camera found on this device. Type the number instead.';
+    if (n === 'NotReadableError') return 'The camera is in use by another app. Close it and try again.';
+    if (e && e.message === 'scanner failed to load') return 'The scanner could not load. Check your connection, or type the number instead.';
+    return 'The camera could not start. Type the number instead.';
+  }
+
+  // Starts the camera in `video` and calls onCode(digits) once, or onError(msg).
+  // Returns stop() right away, so closing the scanner mid-start still works.
+  function startScan(video, onCode, onError) {
+    let stopped = false, stream = null, reader = null, timer = null;
+    const stop = () => {
+      stopped = true; clearTimeout(timer);
+      try { reader && reader.reset(); } catch (e) {}
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      if (video) video.srcObject = null;
+    };
+    const found = raw => {
+      const d = String(raw || '').replace(/\D/g, '');
+      if (stopped || ![8, 12, 13, 14].includes(d.length)) return;
+      stop(); onCode(d);
+    };
+    (async () => {
+      try {
+        if (!canScan()) throw Object.assign(new Error('no camera api'), { name: 'NotFoundError' });
+        const detector = await nativeDetector();
+        const ZX = detector ? null : await loadZXing();
+        if (stopped) return;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        if (stopped) return stop(); // closed while the permission prompt was up
+        video.setAttribute('playsinline', ''); video.muted = true;
+        if (detector) {
+          video.srcObject = stream; await video.play();
+          const tick = async () => {
+            if (stopped) return;
+            try { const r = await detector.detect(video); if (r && r[0]) return found(r[0].rawValue); } catch (e) {}
+            timer = setTimeout(tick, 150);
+          };
+          tick();
+        } else {
+          const hints = new Map();
+          hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.EAN_8, ZX.BarcodeFormat.UPC_A, ZX.BarcodeFormat.UPC_E]);
+          // No TRY_HARDER: in ZXing 0.21 it stops live-video reads from ever succeeding.
+          reader = new ZX.BrowserMultiFormatReader(hints, 150);
+          reader.timeBetweenDecodingAttempts = 100; // don't spin the CPU between frames
+          reader.decodeFromStream(stream, video, res => { if (res) found(res.getText()); });
+        }
+      } catch (e) {
+        if (stopped) return;
+        stop(); onError(scanError(e));
+      }
+    })();
+    return stop;
+  }
+
+  return { search, barcode, usdaKey, setUsdaKey, canScan, startScan, _fromOFF: fromOFF, _fromUSDA: fromUSDA };
 })();
