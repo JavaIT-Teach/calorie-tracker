@@ -54,7 +54,7 @@ window.FoodLookup = (function () {
     const liquid = /ml|cl|\bl\b/i.test(String(p.quantity || '')) && !/g\b/i.test(String(p.quantity || ''));
     return {
       source: 'off', id: 'off:' + (p.code || name),
-      name, brand: clean(String(p.brands || '').split(',')[0]),
+      name, brand: clean((Array.isArray(p.brands) ? p.brands : String(p.brands || '').split(','))[0] || '').replace(/^[a-z]{2}:/, ''),
       detail: clean(p.quantity), barcode: p.code || '',
       portion: liquid ? '100 ml' : '100 g',
       cal: num(cal), p: num(n.proteins_100g), c: num(n.carbohydrates_100g),
@@ -63,10 +63,34 @@ window.FoodLookup = (function () {
   }
   const OFF_FIELDS = 'code,product_name,generic_name,brands,quantity,nutriments';
 
+  // Name search. The old full-text search (cgi/search.pl) is overloaded and
+  // often answers 503 without CORS headers, which browsers report as "could not
+  // be reached". So: find barcodes with the newer search service
+  // (search.openfoodfacts.org, CORS-enabled), then read each product's
+  // nutrition from the product API, which is reliable. The old search is only
+  // a fallback if the new one fails.
+  const OFF_SEARCH = 'https://search.openfoodfacts.org/search';
+  const OFF_TOP = 10;
+
+  function product(code) {
+    return getJSON(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`)
+      .then(d => (d && d.status === 1 && d.product ? fromOFF({ code, ...d.product }) : null));
+  }
+
   async function searchOFF(q) {
-    const url = `${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=15&fields=${OFF_FIELDS}`;
-    const d = await getJSON(url);
-    return (d.products || []).map(fromOFF).filter(Boolean);
+    let codes;
+    try {
+      const d = await getJSON(`${OFF_SEARCH}?q=${encodeURIComponent(q)}&page_size=${OFF_TOP + 5}&fields=code,product_name`);
+      codes = [...new Set((d.hits || []).map(h => String(h.code || '')).filter(c => /^\d{6,14}$/.test(c)))].slice(0, OFF_TOP);
+    } catch (e) {
+      const d = await getJSON(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=15&fields=${OFF_FIELDS}`);
+      return (d.products || []).map(fromOFF).filter(Boolean);
+    }
+    if (!codes.length) return [];
+    const got = await Promise.allSettled(codes.map(product));
+    const ok = got.filter(g => g.status === 'fulfilled');
+    if (!ok.length) throw got[0].reason; // every product read failed: report it
+    return ok.map(g => g.value).filter(Boolean); // drops products with no nutrition data
   }
 
   async function barcode(code) {
