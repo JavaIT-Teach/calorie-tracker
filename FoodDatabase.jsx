@@ -57,11 +57,138 @@ function Field({ label, unit, value, onChange, type = 'number', step = '0.1', wi
   );
 }
 
+// ─── OnlineLookup ─────────────────────────────────────────────────────────────
+// Search USDA + Open Food Facts (lookup.js). Picking a result only fills the
+// form; the user checks it and saves it with the normal button.
+const LOOKUP_SRC = {
+  usda: { label: 'USDA', color: '#1a6bb5', bg: '#e8f0fa', note: 'Whole foods, lab data' },
+  off:  { label: 'Open Food Facts', color: '#b85c00', bg: '#fbf0e4', note: 'Packaged foods, added by volunteers' },
+};
+
+function UsdaKeyBox({ onSaved }) {
+  const [val, setVal] = _useState('');
+  const [err, setErr] = _useState('');
+  function save() {
+    if (!val.trim()) return setErr('Paste the key first.');
+    const e = FoodLookup.setUsdaKey(val);
+    if (e) return setErr(e);
+    setVal(''); setErr(''); onSaved();
+  }
+  return (
+    <div style={{ padding: '10px 12px', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, lineHeight: 1.5 }}>
+      <div><b>Add your USDA key</b> to search whole foods.{' '}
+        <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">Get a free key</a>, then paste it here. It stays on this device only and is not backed up or synced.</div>
+      <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+        <input type="password" autoComplete="off" value={val} onChange={e => setVal(e.target.value)} placeholder="USDA API key"
+          style={{ flex: 1, minWidth: 0, padding: '7px 10px', border: '1px solid var(--border)', borderRadius: 6, fontSize: 13, outline: 'none', background: 'var(--bg)' }} />
+        <button onClick={save} style={{ padding: '7px 14px', background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600 }}>Save key</button>
+      </div>
+      {err && <div style={{ color: 'var(--red)', marginTop: 6 }}>{err}</div>}
+    </div>
+  );
+}
+
+function OnlineLookup({ initialQuery = '', onPick }) {
+  const [mode, setMode] = _useState('search'); // 'search' | 'barcode'
+  const [q, setQ] = _useState(initialQuery);
+  const [code, setCode] = _useState('');
+  const [busy, setBusy] = _useState(false);
+  const [res, setRes] = _useState(null); // { usda, off, errors }
+  const [hasKey, setHasKey] = _useState(!!FoodLookup.usdaKey());
+  const [picked, setPicked] = _useState(null);
+  const reqId = _useRef(0);
+
+  async function run() {
+    if (busy) return;
+    const id = ++reqId.current;
+    setBusy(true); setPicked(null);
+    let out;
+    if (mode === 'search') out = await FoodLookup.search(q);
+    else { const b = await FoodLookup.barcode(code); out = { usda: [], off: b.result ? [b.result] : [], errors: b.error ? { off: b.error } : {} }; }
+    if (id !== reqId.current) return; // a newer search started
+    setRes(out); setBusy(false);
+  }
+
+  function pick(r) { setPicked(r.id); onPick(r); }
+
+  const tab = on => ({ flex: 1, padding: '6px 0', fontSize: 12, fontWeight: on ? 600 : 400, border: 'none', borderRadius: 5,
+    background: on ? 'var(--surface)' : 'transparent', color: on ? 'var(--text)' : 'var(--text2)', boxShadow: on ? 'var(--shadow)' : 'none' });
+  const inputStyle = { flex: 1, minWidth: 0, padding: '7px 10px', border: '1px solid var(--border)', borderRadius: 6, fontSize: 13, outline: 'none', background: 'var(--bg)' };
+
+  const group = src => {
+    const list = res[src] || [];
+    const err = res.errors[src];
+    const meta = LOOKUP_SRC[src];
+    if (src === 'usda' && mode === 'barcode') return null;
+    return (
+      <div key={src} style={{ marginTop: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
+          <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: meta.color }}>{meta.label}</span>
+          <span style={{ fontSize: 10, color: 'var(--text3)' }}>{meta.note}</span>
+        </div>
+        {err === 'nokey'
+          ? <UsdaKeyBox onSaved={() => { setHasKey(true); setRes(null); }} />
+          : err ? <div style={{ fontSize: 12, color: 'var(--red)' }}>{err}</div>
+          : list.length === 0 ? <div style={{ fontSize: 12, color: 'var(--text3)' }}>No results.</div>
+          : <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+              {list.map(r => (
+                <button key={r.id} onClick={() => pick(r)}
+                  style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderBottom: '1px solid var(--border)',
+                    background: picked === r.id ? 'var(--accent-bg)' : 'var(--surface)', color: 'var(--text)' }}>
+                  <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.3 }}>
+                    {r.name}{r.brand && <span style={{ color: 'var(--text2)', fontWeight: 400 }}> · {r.brand}</span>}
+                    {picked === r.id && <span style={{ color: 'var(--accent)', fontWeight: 600 }}> ✓ filled in</span>}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text3)', fontFamily: 'var(--mono)', marginTop: 2 }}>
+                    per {r.portion}: {r.cal} kcal · P {r.p} · C {r.c} · Fat {r.fat}{r.detail ? ` · ${r.detail}` : ''}
+                  </div>
+                </button>
+              ))}
+            </div>}
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ margin: '16px 20px 0', padding: 12, border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface2)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Look up online</span>
+        {hasKey && <button className="tap-sm" onClick={() => { if (confirm('Remove the USDA key from this device?')) { FoodLookup.setUsdaKey(''); setHasKey(false); setRes(null); } }}
+          style={{ background: 'none', border: 'none', fontSize: 11, color: 'var(--text3)', padding: 0, textDecoration: 'underline' }}>Remove USDA key</button>}
+      </div>
+      <div style={{ display: 'flex', gap: 4, padding: 3, background: 'var(--border)', borderRadius: 7, marginBottom: 8 }}>
+        <button className="tap-sm" style={{ ...tab(mode === 'search'), minHeight: 36 }} onClick={() => { setMode('search'); setRes(null); }}>Search by name</button>
+        <button className="tap-sm" style={{ ...tab(mode === 'barcode'), minHeight: 36 }} onClick={() => { setMode('barcode'); setRes(null); }}>Barcode number</button>
+      </div>
+      <form onSubmit={e => { e.preventDefault(); run(); }} style={{ display: 'flex', gap: 6 }}>
+        {mode === 'search'
+          ? <input value={q} onChange={e => setQ(e.target.value)} placeholder="e.g. chicken breast, Fage yogurt" enterKeyHint="search" style={inputStyle} />
+          : <input value={code} onChange={e => setCode(e.target.value)} placeholder="Digits under the barcode" inputMode="numeric" enterKeyHint="search" style={inputStyle} />}
+        <button type="submit" disabled={busy}
+          style={{ padding: '7px 14px', background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, opacity: busy ? 0.6 : 1 }}>
+          {busy ? 'Searching…' : 'Search'}
+        </button>
+      </form>
+      {res && <div>{group('usda')}{group('off')}</div>}
+      {res && <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 10, lineHeight: 1.5 }}>
+        Tap a result to fill in the form below. Values are per 100 g (100 ml for drinks). Check them against the label before you save.
+      </div>}
+    </div>
+  );
+}
+
 // ─── IngredientModal ──────────────────────────────────────────────────────────
-function IngredientModal({ ingredient, onSave, onClose }) {
-  const isNew = !ingredient;
+// allowLookup: the ingredient passed in is a prefilled NEW one; show the online search.
+function IngredientModal({ ingredient, onSave, onClose, allowLookup }) {
+  const isNew = !ingredient || allowLookup; // a prefilled new ingredient is still new
   const [form, setForm] = _useState(ingredient ? { ...ingredient } : { id: uid(), name: '', portion: '100 g', cal: 0, p: 0, c: 0, f: 0, s: 0, fat: 0 });
+  const [fromSource, setFromSource] = _useState(null);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  function fillFrom(r) {
+    setForm(f => ({ ...f, name: r.brand ? `${r.name} (${r.brand})` : r.name, portion: r.portion,
+      cal: r.cal, p: r.p, c: r.c, f: r.f, s: r.s, fat: r.fat }));
+    setFromSource(r.source);
+  }
 
   function save() {
     if (!form.name.trim()) return alert('Name required');
@@ -79,6 +206,10 @@ function IngredientModal({ ingredient, onSave, onClose }) {
           </button>
         </div>
       }>
+      {isNew && <OnlineLookup initialQuery={form.name} onPick={fillFrom} />}
+      {fromSource && <div style={{ margin: '12px 20px 0', fontSize: 12, color: LOOKUP_SRC[fromSource].color }}>
+        Filled in from {LOOKUP_SRC[fromSource].label}. Check the numbers, then save.
+      </div>}
       <div style={{ padding: 20, display: 'flex', flexWrap: 'wrap', gap: 12 }}>
         <Field label="Name" type="text" value={form.name} onChange={v => set('name', v)} wide step={undefined} />
         <Field label="Portion size" type="text" value={form.portion} onChange={v => set('portion', v)} wide step={undefined} />
@@ -302,6 +433,7 @@ function RecipeModal({ recipe, foodDB, onSave, onAddToFoodDB, onClose }) {
       {/* Inline ingredient creator */}
       {inlineIngr && (
         <IngredientModal
+          allowLookup
           ingredient={{ id: uid(), name: inlineIngr.defaultName, portion: '100 g', cal: 0, p: 0, c: 0, f: 0, s: 0, fat: 0 }}
           onSave={handleInlineSave}
           onClose={() => setInlineIngr(null)}
@@ -493,4 +625,4 @@ function FoodDatabase({ foodDB, setFoodDB, recipes, setRecipes, phone }) {
 }
 
 // Export to window
-Object.assign(window, { FoodDatabase });
+Object.assign(window, { FoodDatabase, IngredientModal });

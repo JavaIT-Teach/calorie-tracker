@@ -3,7 +3,7 @@
 Single-page React 18 app with no build step. `index.html` loads React, ReactDOM
 and Babel from unpkg; Babel compiles the JSX in the browser. The other files are
 `data.js` (seed foods, seed recipes, diet plans, helpers), `sync.js` (GitHub
-sync engine, plain JS), `FoodDatabase.jsx`, `GroceryList.jsx` and
+sync engine, plain JS), `lookup.js` (online macro lookup, plain JS), `FoodDatabase.jsx`, `GroceryList.jsx` and
 `tweaks-panel.jsx`. The site is served by GitHub Pages
 from the repository root on `main`. Keep this single-file setup unless the owner
 asks otherwise.
@@ -70,9 +70,19 @@ GitHub copy in `sync.js` (`applyRemote`, which backs up first).
 | `macrobackup_v1` | snapshot taken before the last seed fill or migration run |
 | `migration_*` | migration flags (`'done'`); synced |
 | `ct-sync-v1` | GitHub sync settings and **key**; this device only, never synced or backed up |
+| `ct-usda-v1` | USDA FoodData Central API **key**; this device only, never synced or backed up |
 | `ct-edited-at` | time of the last edit on this device (sync uses it to detect local data) |
 
 Macro fields: `cal`, `p` protein, `c` carbs, `f` fiber, `s` sugar, `fat`.
+
+## Online macro lookup
+
+`lookup.js` searches USDA FoodData Central (whole foods; needs the owner's free
+key in `ct-usda-v1`) and Open Food Facts (packaged foods and barcodes; no key)
+side by side. Results only fill the New Ingredient form; the user checks the
+numbers and saves. Lookup never writes user data. It appears in Food Database →
+New Ingredient, in the recipe builder's inline new ingredient, and in Add to Log
+→ "Find online".
 
 ## Phone layout
 
